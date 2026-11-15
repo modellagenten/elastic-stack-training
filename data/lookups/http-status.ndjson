@@ -1,0 +1,19 @@
+{"http": {"response": {"status_code": 200}}, "status": {"text": "OK", "klasse": "2xx Erfolg"}}
+{"http": {"response": {"status_code": 201}}, "status": {"text": "Created", "klasse": "2xx Erfolg"}}
+{"http": {"response": {"status_code": 204}}, "status": {"text": "No Content", "klasse": "2xx Erfolg"}}
+{"http": {"response": {"status_code": 206}}, "status": {"text": "Partial Content", "klasse": "2xx Erfolg"}}
+{"http": {"response": {"status_code": 301}}, "status": {"text": "Moved Permanently", "klasse": "3xx Umleitung"}}
+{"http": {"response": {"status_code": 302}}, "status": {"text": "Found", "klasse": "3xx Umleitung"}}
+{"http": {"response": {"status_code": 304}}, "status": {"text": "Not Modified", "klasse": "3xx Umleitung"}}
+{"http": {"response": {"status_code": 400}}, "status": {"text": "Bad Request", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 401}}, "status": {"text": "Unauthorized", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 403}}, "status": {"text": "Forbidden", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 404}}, "status": {"text": "Not Found", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 405}}, "status": {"text": "Method Not Allowed", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 408}}, "status": {"text": "Request Timeout", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 429}}, "status": {"text": "Too Many Requests", "klasse": "4xx Clientfehler"}}
+{"http": {"response": {"status_code": 500}}, "status": {"text": "Internal Server Error", "klasse": "5xx Serverfehler"}}
+{"http": {"response": {"status_code": 501}}, "status": {"text": "Not Implemented", "klasse": "5xx Serverfehler"}}
+{"http": {"response": {"status_code": 502}}, "status": {"text": "Bad Gateway", "klasse": "5xx Serverfehler"}}
+{"http": {"response": {"status_code": 503}}, "status": {"text": "Service Unavailable", "klasse": "5xx Serverfehler"}}
+{"http": {"response": {"status_code": 504}}, "status": {"text": "Gateway Timeout", "klasse": "5xx Serverfehler"}}

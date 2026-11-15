@@ -100,6 +100,38 @@ class ErrorSpike(Scenario):
 
 
 @register
+class ErrorWave(Scenario):
+    name = "error-wave"
+    description = ("Fehlerwelle: zusätzliche HTTP-5xx-Antworten (apache-access.log) und ERROR-Logs mit "
+                   "Java-Exceptions (app-java.log)")
+    alert_hint = "ES|QL-Rule: Anteil http.response.status_code >= 500 pro Minute, oder log.level:ERROR in app-java.log"
+    defaults = {"rate": 6.0, "app_rate": 0.5}
+
+    def setup(self):
+        self.extra_rate = float(self.params["rate"]) + float(self.params["app_rate"])
+
+    def extra(self, factory, ts):
+        rng = self.rng
+        # Ein Aufruf pro Ereignis: Anteil app/http gemäß Verhältnis der Raten
+        total = float(self.params["rate"]) + float(self.params["app_rate"])
+        if total and rng.random() < float(self.params["app_rate"]) / total:
+            return [factory.make_app(ts, level="ERROR")]
+        return [factory.make_http(ts, status=rng.choice([500, 500, 502, 503, 504]))]
+
+
+@register
+class TrafficSpike(Scenario):
+    name = "traffic-spike"
+    description = ("Traffic-Spitze: zusätzliche HTTP-Requests (Standard 100/s, ca. 10x der normalen "
+                   "Apache-Rate) für die Dauer des Szenarios")
+    alert_hint = "Threshold-/ES|QL-Rule: count() pro Minute über Schwellwert, oder Anomaly Detection (count)"
+    defaults = {"rate": 100.0}
+
+    def extra(self, factory, ts):
+        return [factory.make_http(ts)]
+
+
+@register
 class BruteForce(Scenario):
     name = "brute-force"
     description = "SSH-Brute-Force: viele fehlgeschlagene Logins von einer externen IP, am Ende ein erfolgreicher Login"

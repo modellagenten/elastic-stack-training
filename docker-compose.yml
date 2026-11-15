@@ -83,7 +83,9 @@ services:
       timeout: 10s
       retries: 120
   
+  # Classic-Dienst, nur mit: docker compose --profile legacy up -d filebeat
   filebeat:
+    profiles: ["legacy"]
     depends_on:
       es01:
         condition: service_healthy
@@ -102,7 +104,9 @@ services:
       - KIBANA_HOST=http://kibana:5601
       - BEAT_STRICT_PERMS=false
 
+  # Classic-Dienst, nur mit: docker compose --profile legacy up -d logstash
   logstash:
+    profiles: ["legacy"]
     depends_on:
       es01:
         condition: service_healthy
@@ -133,35 +137,54 @@ services:
       timeout: 10s
       retries: 30
 
-  # Logdaten-Generator, startet nur mit: docker compose --profile generator up -d loggen
-  # Szenario einspielen: docker compose exec loggen python loggen.py scenario brute-force
+  # Logdaten-Generator, läuft im Standardstart und schreibt nach ./data/generated
+  # (im Agent-Container unter /var/log/schulung). Beim Anlegen des Containers werden Altdaten geleert.
+  # Szenario einspielen: scripts/scenario.sh brute-force
   loggen:
-    profiles: ["generator"]
     build: ./generator
-    image: training/loggen:latest
+    image: training/loggen:${STACK_VERSION}-1
     volumes:
       - ./data/generated:/out
     environment:
       - LOGGEN_OUT=/out
-      - LOGGEN_PROFILE=${LOGGEN_PROFILE:-alerting}
-      - LOGGEN_RATE=${LOGGEN_RATE:-10}
+      - LOGGEN_PROFILE=${LOGGEN_PROFILE:-schulung}
+      - LOGGEN_RATE=${LOGGEN_RATE:-30}
       - ELASTIC_USER=elastic
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
-    command: ["live"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -f /tmp/.cleaned ]; then for f in /out/*; do [ -f "$$f" ] && : > "$$f"; done; touch /tmp/.cleaned; fi
+        exec python /app/loggen.py live --seed ${LOGGEN_SEED:-42}
     restart: unless-stopped
+
+  # Lookup-Indizes für ES|QL LOOKUP JOIN (einmalig, idempotent)
+  lookup-setup:
+    depends_on:
+      es01:
+        condition: service_healthy
+    image: alpine:3.24
+    volumes:
+      - ./scripts/setup-lookups.sh:/setup-lookups.sh:ro
+      - ./data/lookups:/lookups:ro
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+    entrypoint: /bin/sh
+    command: >
+      -c "apk add --no-cache curl jq dos2unix > /dev/null 2>&1 && dos2unix -n /setup-lookups.sh /tmp/script.sh && sh /tmp/script.sh"
 
   fleet-server-bootstrap:
     depends_on:
       kibana:
         condition: service_healthy
-    image: alpine:latest
+    image: alpine:3.24
     volumes:
       - ./scripts/bootstrap-fleet-server-policy.sh:/bootstrap-fleet-server-policy.sh:ro
     environment:
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
     entrypoint: /bin/sh
     command: >
-      -c "apk add --no-cache curl jq dos2unix > /dev/null 2>&1 && dos2unix -n /bootstrap-fleet-server-policy.sh /tmp/script.sh && sh /tmp/script.sh"
+      -c "apk add --no-cache curl jq dos2unix > /dev/null 2>&1 && dos2unix -n /bootstrap-fleet-server-policy.sh /tmp/script.sh && n=0 && until sh /tmp/script.sh; do n=$$((n+1)); if [ $$n -ge 30 ]; then echo Bootstrap fehlgeschlagen; exit 1; fi; echo Fleet noch nicht bereit, neuer Versuch in 10 s; sleep 10; done"
 
   fleet-server:
     depends_on:
@@ -205,7 +228,7 @@ services:
     depends_on:
       fleet-server:
         condition: service_healthy
-    image: alpine:latest
+    image: alpine:3.24
     volumes:
       - ./scripts/setup-fleet-policies.sh:/setup-fleet-policies.sh:ro
     environment:
@@ -221,7 +244,7 @@ services:
         condition: service_healthy
       fleet-policy-setup:
         condition: service_completed_successfully
-    image: alpine:latest
+    image: alpine:3.24
     volumes:
       - ./scripts/get-fleet-enrollment-token.sh:/get-fleet-enrollment-token.sh:ro
       - fleet-token:/tmp
@@ -235,7 +258,7 @@ services:
     depends_on:
       fleet-server:
         condition: service_healthy
-    image: alpine:latest
+    image: alpine:3.24
     volumes:
       - ./scripts/update-component-template.sh:/update-component-template.sh:ro
     environment:
@@ -278,6 +301,56 @@ services:
       - KIBANA_FLEET_USERNAME=elastic
       - KIBANA_FLEET_PASSWORD=${ELASTIC_PASSWORD}
 
+  # Agent der Teilnehmenden (Übung 2): Token der Policy schulung-logs in .env eintragen,
+  # dann: docker compose --profile uebung up -d agent-uebung
+  agent-uebung:
+    profiles: ["uebung"]
+    depends_on:
+      fleet-server:
+        condition: service_healthy
+    image: docker.elastic.co/elastic-agent/elastic-agent:${STACK_VERSION}
+    hostname: agent-uebung
+    volumes:
+      - agent-uebung-data:/usr/share/elastic-agent/state
+      - ./data/generated:/var/log/schulung:ro
+    environment:
+      - FLEET_ENROLL=1
+      - FLEET_URL=http://fleet-server:8220
+      - FLEET_ENROLLMENT_TOKEN=${FLEET_ENROLLMENT_TOKEN:-}
+      - FLEET_INSECURE=true
+    restart: unless-stopped
+
+  # Fallback für den Trainer: holt sich den Token der Policy schulung-logs selbst
+  # (die Policy muss in Fleet existieren). Start: docker compose --profile trainer up -d agent-uebung-auto
+  agent-uebung-auto:
+    profiles: ["trainer"]
+    depends_on:
+      fleet-server:
+        condition: service_healthy
+    image: docker.elastic.co/elastic-agent/elastic-agent:${STACK_VERSION}
+    hostname: agent-uebung
+    volumes:
+      - agent-uebung-auto-data:/usr/share/elastic-agent/state
+      - ./scripts/get-fleet-enrollment-token.sh:/scripts/get-fleet-enrollment-token.sh:ro
+      - ./data/generated:/var/log/schulung:ro
+    entrypoint: >
+      bash -c '
+        POLICY_ID=schulung-logs;
+        until bash /scripts/get-fleet-enrollment-token.sh "$$POLICY_ID" > /tmp/token-fetch.log 2>&1; do
+          echo "Kein Enrollment Token fuer Policy $$POLICY_ID (Policy fehlt?), neuer Versuch in 10 s";
+          sleep 10;
+        done;
+        export FLEET_ENROLLMENT_TOKEN=$$(cat /tmp/fleet-enrollment-token);
+        echo "Token fuer $$POLICY_ID geholt";
+        exec /usr/bin/tini -- /usr/local/bin/docker-entrypoint -e;
+      '
+    environment:
+      - FLEET_ENROLL=1
+      - FLEET_URL=http://fleet-server:8220
+      - FLEET_INSECURE=true
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+    restart: unless-stopped
+
 volumes:
   esdata01:
     driver: local
@@ -296,4 +369,8 @@ volumes:
   fleet-token:
     driver: local
   elastic-agent-data:
+    driver: local
+  agent-uebung-data:
+    driver: local
+  agent-uebung-auto-data:
     driver: local

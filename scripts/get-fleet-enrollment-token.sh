@@ -1,6 +1,14 @@
 #!/bin/sh
 set -e
 
+# Aufruf: get-fleet-enrollment-token.sh [POLICY_ID]
+#   POLICY_ID  Agent Policy (ID), optional. Reihenfolge: Argument 1, Umgebungsvariable
+#              POLICY_ID, Default "elasticsearch-kibana-policy" (bisheriges Verhalten).
+#   TOKEN_FILE Zieldatei fuer den Token (Default /tmp/fleet-enrollment-token).
+# Existiert die Policy nicht, endet das Skript mit Exit-Code 1 (Aufrufer koennen wiederholen).
+POLICY_ID="${1:-${POLICY_ID:-elasticsearch-kibana-policy}}"
+TOKEN_FILE="${TOKEN_FILE:-/tmp/fleet-enrollment-token}"
+
 echo "=== Fleet Enrollment Token Fetcher ==="
 echo "Waiting for Kibana to be ready..."
 
@@ -28,9 +36,7 @@ RESPONSE=$(curl -s -u "elastic:${ELASTIC_PASSWORD}" \
 
 echo "API Response received"
 
-# Versuche den Token für die elasticsearch-kibana-policy zu finden
-# Suche nach einem aktiven Token für diese spezifische Policy
-POLICY_ID="elasticsearch-kibana-policy"
+# Suche nach einem aktiven Token für die gewählte Policy
 
 # Extrahiere alle Items und filtere nach policy_id
 # Da wir kein jq haben, verwenden wir grep und sed für einfaches Parsing
@@ -39,7 +45,7 @@ ENROLLMENT_TOKEN=$(echo "$RESPONSE" | tr '}' '\n' | grep "\"policy_id\":\"${POLI
 if [ -z "$ENROLLMENT_TOKEN" ]; then
   echo "No active token found for policy '${POLICY_ID}', creating a new one..."
   
-  # Erstelle einen neuen Enrollment Token für die elasticsearch-kibana-policy
+  # Erstelle einen neuen Enrollment Token für die gewählte Policy
   CREATE_RESPONSE=$(curl -s -u "elastic:${ELASTIC_PASSWORD}" \
     -X POST \
     -H "kbn-xsrf: true" \
@@ -64,9 +70,9 @@ else
 fi
 
 # Speichere den Token in eine Datei
-echo "$ENROLLMENT_TOKEN" > /tmp/fleet-enrollment-token
+echo "$ENROLLMENT_TOKEN" > "$TOKEN_FILE"
 
-echo "Enrollment token saved to /tmp/fleet-enrollment-token"
-echo "Token: ${ENROLLMENT_TOKEN:0:20}..."
+echo "Enrollment token saved to ${TOKEN_FILE}"
+echo "Token: $(echo "$ENROLLMENT_TOKEN" | cut -c1-20)..."
 echo "=== Token fetch completed successfully ==="
 

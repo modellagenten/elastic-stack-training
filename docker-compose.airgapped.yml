@@ -1,5 +1,15 @@
+# Ergänzung für den Betrieb ohne Internet:
+#   docker compose -f docker-compose.yml -f docker-compose.airgapped.yml up -d
+#
+# Voraussetzungen (vorher mit Internet erledigen, siehe VM-BEREITSTELLUNG.md):
+#   - alle Images liegen lokal vor (docker pull / docker save / docker load); hier gilt pull_policy: never
+#   - Integrationspakete liegen in ./fleet-packages (werden unten in Kibana eingehängt)
+#
+# Pakete für die Übungen: filestream (Custom Logs, Ü02), apache (Ü06),
+# dazu system, elasticsearch, kibana, windows (Standard-Policies).
 services:
   kibana:
+    pull_policy: never
     environment:
       - FLEET_AIRGAPPED=true
     volumes:
@@ -7,3 +17,36 @@ services:
       - ./fleet-packages/elasticsearch-1.23.2.zip:/usr/share/kibana/node_modules/@kbn/fleet-plugin/target/bundled_packages/elasticsearch-1.23.2.zip:ro
       - ./fleet-packages/kibana-2.9.0.zip:/usr/share/kibana/node_modules/@kbn/fleet-plugin/target/bundled_packages/kibana-2.9.0.zip:ro
       - ./fleet-packages/windows-3.10.0.zip:/usr/share/kibana/node_modules/@kbn/fleet-plugin/target/bundled_packages/windows-3.10.0.zip:ro
+      - ./fleet-packages/filestream-2.5.1.zip:/usr/share/kibana/node_modules/@kbn/fleet-plugin/target/bundled_packages/filestream-2.5.1.zip:ro
+      - ./fleet-packages/apache-3.0.2.zip:/usr/share/kibana/node_modules/@kbn/fleet-plugin/target/bundled_packages/apache-3.0.2.zip:ro
+
+  # Images dürfen im Offline-Betrieb nicht gezogen werden (müssen per docker load vorhanden sein).
+  # loggen: Image training/loggen:${STACK_VERSION}-1 vorab bauen bzw. laden (Build braucht python:3.13-alpine).
+  setup:
+    pull_policy: never
+  es01:
+    pull_policy: never
+  loggen:
+    pull_policy: never
+  lookup-setup:
+    pull_policy: never
+  fleet-server-bootstrap:
+    pull_policy: never
+  fleet-server:
+    pull_policy: never
+  fleet-policy-setup:
+    pull_policy: never
+  fleet-token-fetcher:
+    pull_policy: never
+  update-component-template:
+    pull_policy: never
+  elastic-agent-monitoring:
+    pull_policy: never
+  agent-uebung:
+    pull_policy: never
+  agent-uebung-auto:
+    pull_policy: never
+  filebeat:
+    pull_policy: never
+  logstash:
+    pull_policy: never
