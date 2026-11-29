@@ -63,8 +63,9 @@ Die Dienste starten in einer festen Reihenfolge. Einmalige Setup-Container erled
 6. `fleet-token-fetcher` holt den Enrollment-Token für diese Policy.
 7. `elastic-agent-monitoring` registriert sich mit dem Token und sammelt Logs und Metriken von Elasticsearch und Kibana.
 8. `update-component-template` passt das Component Template für das Stack Monitoring an.
-9. `lookup-setup` legt die Lookup-Indizes `lookup-ip-standorte` und `lookup-http-status` an (siehe [Lookup-Indizes](#lookup-indizes)).
-10. `loggen` läuft von Anfang an und schreibt Live-Daten nach `data/generated/` (siehe [Log-Generator](#log-generator-für-live-daten)).
+9. `auth-log-setup` legt die Ingest Pipeline `logs-schulung.auth@custom` und die Integration `auth-eigenbau` an der Policy `elasticsearch-kibana` an. `elastic-agent-monitoring` liest damit `data/generated/auth.log` geparst nach `logs-schulung.auth-default` (Basis für Übung 7).
+10. `lookup-setup` legt die Lookup-Indizes `lookup-ip-standorte` und `lookup-http-status` an (siehe [Lookup-Indizes](#lookup-indizes)).
+11. `loggen` läuft von Anfang an und schreibt Live-Daten nach `data/generated/` (siehe [Log-Generator](#log-generator-für-live-daten)).
 
 Die Dienste `agent-uebung`, `agent-uebung-auto`, `filebeat` und `logstash` starten nicht von selbst. Sie gehören zu Profilen (siehe [Compose-Profile](#compose-profile)).
 
@@ -111,7 +112,7 @@ Der Standardstart (`docker compose up -d`) startet keine Dienste mit Profil. Pro
 
 | Profil | Dienste | Zweck |
 |---|---|---|
-| (keins) | `setup`, `es01`, `kibana`, `fleet-server-bootstrap`, `fleet-server`, `update-component-template`, `fleet-policy-setup`, `fleet-token-fetcher`, `elastic-agent-monitoring`, `lookup-setup`, `loggen` | Standardumgebung |
+| (keins) | `setup`, `es01`, `kibana`, `fleet-server-bootstrap`, `fleet-server`, `update-component-template`, `fleet-policy-setup`, `auth-log-setup`, `fleet-token-fetcher`, `elastic-agent-monitoring`, `lookup-setup`, `loggen` | Standardumgebung |
 | `uebung` | `agent-uebung` | Agent der Teilnehmenden für Übung 2 |
 | `trainer` | `agent-uebung-auto` | Fallback: Agent holt sich den Token selbst |
 | `legacy` | `filebeat`, `logstash` | klassische Pipeline, nicht Teil der Standard-Übungen |

@@ -237,6 +237,20 @@ services:
     command: >
       -c "apk add --no-cache curl jq dos2unix > /dev/null 2>&1 && dos2unix -n /setup-fleet-policies.sh /tmp/script.sh && sh /tmp/script.sh"
 
+  # Übung 7: auth.log fertig eingelesen und geparst (Pipeline logs-schulung.auth@custom,
+  # Integration auth-eigenbau an der Monitoring-Policy -> logs-schulung.auth-default)
+  auth-log-setup:
+    depends_on:
+      fleet-policy-setup:
+        condition: service_completed_successfully
+    image: alpine:3.24
+    volumes:
+      - ./scripts/setup-auth-logs.sh:/setup-auth-logs.sh:ro
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+    entrypoint: /bin/sh
+    command: >
+      -c "apk add --no-cache curl jq dos2unix > /dev/null 2>&1 && dos2unix -n /setup-auth-logs.sh /tmp/script.sh && sh /tmp/script.sh"
 
   fleet-token-fetcher:
     depends_on:
