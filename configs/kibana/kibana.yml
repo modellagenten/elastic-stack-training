@@ -3,6 +3,7 @@ server.name: "kibana"
 elasticsearch.hosts: ["http://es01:9200"]
 elasticsearch.username: "kibana_system"
 elasticsearch.password: "kibana1234"
+server.publicBaseUrl: "http://localhost:5601"
 
 xpack.encryptedSavedObjects.encryptionKey: "f420a4151b9327dc9b274fc3f1db9cc0"
 

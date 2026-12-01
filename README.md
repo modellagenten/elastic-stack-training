@@ -4,7 +4,7 @@ Eine vollständige Elastic-Stack-Umgebung für den eigenen Rechner, gestartet mi
 
 Nach dem Start stehen bereit:
 
-- **Elasticsearch** als Single-Node-Cluster mit aktivierter Security und Trial-Lizenz
+- **Elasticsearch** als 1-Node-Cluster mit aktivierter Security und Trial-Lizenz (mit Profil `cluster` drei Nodes)
 - **Kibana** mit vorkonfiguriertem Fleet
 - **Fleet Server** inklusive APM-Endpunkt
 - **Elastic Agent**, der Elasticsearch und Kibana per Integration überwacht (Logs und Metriken)
@@ -116,6 +116,7 @@ Der Standardstart (`docker compose up -d`) startet keine Dienste mit Profil. Pro
 | `uebung` | `agent-uebung` | Agent der Teilnehmenden für Übung 2 |
 | `trainer` | `agent-uebung-auto` | Fallback: Agent holt sich den Token selbst |
 | `legacy` | `filebeat`, `logstash` | klassische Pipeline, nicht Teil der Standard-Übungen |
+| `cluster` | `es02`, `es03` | zwei zusätzliche Elasticsearch-Data-Nodes (Shard-Verteilung, Replikas, Ausfall) |
 
 Ein Profil starten Sie mit `docker compose --profile <name> up -d <dienst>`.
 
@@ -223,6 +224,19 @@ Nur mit diesem Profil sind folgende Ports belegt (anpassbar mit `LOGSTASH_PORT` 
 |---|---|---|
 | `logstash` | 5044 | Beats-Input |
 | `logstash` | 9600 | Monitoring API |
+
+## Profil `cluster` (drei Elasticsearch-Nodes)
+
+Das Profil `cluster` erweitert `es01` um die Nodes `es02` und `es03`. Damit lassen sich Shard-Verteilung, Replikas und der Ausfall eines Nodes zeigen.
+
+```bash
+docker compose --profile cluster up -d es02 es03
+```
+
+- `es01` bleibt der einzige Master-Node. `es02` und `es03` sind reine Data- und Ingest-Nodes (`node.roles=data,ingest`). Deshalb bleibt der Cluster auch dann funktionsfähig, wenn die beiden Nodes wieder gestoppt werden (`docker compose stop es02 es03`). Liegen dabei Shards ohne Replika auf `es02` oder `es03`, wird der Cluster rot, bis die Nodes wieder laufen.
+- Die zusätzlichen Nodes haben keinen Port auf dem Host. Alle Anfragen laufen weiter über `es01` (Port 9200), z. B. `GET _cat/nodes?v` und `GET _cat/shards?v`.
+- Speicher pro zusätzlichem Node: `ES_EXTRA_MEM_LIMIT` in der `.env` (Standard 2 GB).
+- Die Nodes sprechen untereinander per TLS (Transport-Schicht). Die Zertifikate erzeugt der Dienst `setup` beim ersten Start im Volume `certs`. Die HTTP-Schnittstelle bleibt unverschlüsselt.
 
 ## Betrieb ohne Internet (Air-Gapped)
 

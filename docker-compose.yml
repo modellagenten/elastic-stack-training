@@ -3,6 +3,8 @@ name: "modellagenten"
 services:
   setup:
     image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    volumes:
+      - certs:/usr/share/elasticsearch/config/certs
     user: "0"
     command: >
       bash -c '
@@ -13,20 +15,41 @@ services:
           echo "Set the KIBANA_PASSWORD environment variable in the .env file";
           exit 1;
         fi;
+        if [ ! -f config/certs/ca.zip ]; then
+          echo "Creating CA";
+          bin/elasticsearch-certutil ca --silent --pem -out config/certs/ca.zip;
+          unzip -o config/certs/ca.zip -d config/certs;
+        fi;
+        if [ ! -f config/certs/certs.zip ]; then
+          echo "Creating transport certificates for es01, es02, es03";
+          echo -ne "instances:\n  - name: es01\n    dns: [es01, localhost]\n  - name: es02\n    dns: [es02, localhost]\n  - name: es03\n    dns: [es03, localhost]\n" > config/certs/instances.yml;
+          bin/elasticsearch-certutil cert --silent --pem -out config/certs/certs.zip --in config/certs/instances.yml --ca-cert config/certs/ca/ca.crt --ca-key config/certs/ca/ca.key;
+          unzip -o config/certs/certs.zip -d config/certs;
+        fi;
+        chown -R root:root config/certs;
         find . -type d -exec chmod 750 \{\} \;;
         find . -type f -exec chmod 640 \{\} \;;
         echo "Waiting for Elasticsearch availability";
         until curl http://es01:9200 | grep -q "missing authentication credentials"; do sleep 30; done;
+        echo "Storing elastic password in .security index (valid on all nodes, not only es01)";
+        until curl -X POST -u "elastic:${ELASTIC_PASSWORD}" -H "Content-Type: application/json" http://es01:9200/_security/user/elastic/_password -d "{\"password\":\"${ELASTIC_PASSWORD}\"}" | grep -q "^{}"; do sleep 10; done;
         echo "Setting kibana_system password";
         until curl -X POST -u "elastic:${ELASTIC_PASSWORD}" -H "Content-Type: application/json" http://es01:9200/_security/user/kibana_system/_password -d "{\"password\":\"${KIBANA_PASSWORD}\"}" | grep -q "^{}"; do sleep 10; done;
         echo "All done!";
       '
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f config/certs/es03/es03.crt ]"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+
   es01:
     depends_on:
       setup:
-        condition: service_started
+        condition: service_healthy
     image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
     volumes:
+      - certs:/usr/share/elasticsearch/config/certs
       - esdata01:/usr/share/elasticsearch/data
       - eslogs:/usr/share/elasticsearch/logs
       - ./configs/elasticsearch/log4j2.properties:/usr/share/elasticsearch/config/log4j2.properties
@@ -37,13 +60,101 @@ services:
       - cluster.name=${CLUSTER_NAME}
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
       - bootstrap.memory_lock=true
-      - discovery.type=single-node
+      # es01 ist alleiniger Master. Ohne Profil "cluster" bleibt es ein 1-Node-Cluster,
+      # mit Profil kommen es02/es03 als reine Data-Nodes dazu.
+      - cluster.initial_master_nodes=es01
+      - discovery.seed_hosts=es01
       - xpack.security.enabled=true
       - xpack.security.http.ssl.enabled=false
-      - xpack.security.transport.ssl.enabled=false
+      # Transport-TLS ist Pflicht, sobald der Cluster nicht mehr single-node ist
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es01/es01.key
+      - xpack.security.transport.ssl.certificate=certs/es01/es01.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
       - xpack.license.self_generated.type=${LICENSE}
       - xpack.ml.use_auto_machine_memory_percent=true
     mem_limit: ${MEM_LIMIT}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl http://localhost:9200 | grep -q 'missing authentication credentials'",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 120
+
+  # Zusätzlicher Data-Node (nicht master-eligible), nur mit:
+  # docker compose --profile cluster up -d
+  es02:
+    profiles: ["cluster"]
+    depends_on:
+      es01:
+        condition: service_healthy
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    volumes:
+      - certs:/usr/share/elasticsearch/config/certs
+      - esdata02:/usr/share/elasticsearch/data
+    environment:
+      - node.name=es02
+      - node.roles=data,ingest
+      - cluster.name=${CLUSTER_NAME}
+      - discovery.seed_hosts=es01
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es02/es02.key
+      - xpack.security.transport.ssl.certificate=certs/es02/es02.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
+    mem_limit: ${ES_EXTRA_MEM_LIMIT:-2147483648}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl http://localhost:9200 | grep -q 'missing authentication credentials'",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 120
+
+  # Zusätzlicher Data-Node (nicht master-eligible), nur mit:
+  # docker compose --profile cluster up -d
+  es03:
+    profiles: ["cluster"]
+    depends_on:
+      es01:
+        condition: service_healthy
+    image: docker.elastic.co/elasticsearch/elasticsearch:${STACK_VERSION}
+    volumes:
+      - certs:/usr/share/elasticsearch/config/certs
+      - esdata03:/usr/share/elasticsearch/data
+    environment:
+      - node.name=es03
+      - node.roles=data,ingest
+      - cluster.name=${CLUSTER_NAME}
+      - discovery.seed_hosts=es01
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=true
+      - xpack.security.transport.ssl.key=certs/es03/es03.key
+      - xpack.security.transport.ssl.certificate=certs/es03/es03.crt
+      - xpack.security.transport.ssl.certificate_authorities=certs/ca/ca.crt
+      - xpack.security.transport.ssl.verification_mode=certificate
+      - xpack.license.self_generated.type=${LICENSE}
+    mem_limit: ${ES_EXTRA_MEM_LIMIT:-2147483648}
     ulimits:
       memlock:
         soft: -1
@@ -366,7 +477,13 @@ services:
     restart: unless-stopped
 
 volumes:
+  certs:
+    driver: local
   esdata01:
+    driver: local
+  esdata02:
+    driver: local
+  esdata03:
     driver: local
   eslogs:
     driver: local
